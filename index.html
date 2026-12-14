@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>啵！吸盤鏢</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, "Microsoft JhengHei", sans-serif; background: #1d2433; color: #f4f1ea;
+         display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+  header { width: min(100vw, 600px, calc((100vh - 112px) / 1.5)); padding: 6px 8px; }
+  .score { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+  .score b { font-size: 26px; margin: 0 6px; }
+  .t0 { color: #4fb3ff; } .t1 { color: #ff8a5c; }
+  .bar { display: flex; gap: 6px; margin-top: 4px; }
+  select, button { font: inherit; font-size: 14px; border: 0; border-radius: 8px; padding: 5px 10px;
+                   background: #34405a; color: inherit; cursor: pointer; white-space: nowrap; }
+  select { min-width: 0; }
+  #feel, button { flex: none; }
+  .bar { gap: 4px; } .bar > * { padding: 5px 6px; } #mode { flex: 1; }
+  #msg { height: 22px; margin-top: 4px; font-size: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 固定一行，畫布才不會上下跳 */
+  #wrap { position: relative; width: min(100vw, 600px, calc((100vh - 112px) / 1.5)); }
+  canvas { display: block; width: 100%; aspect-ratio: 2 / 3; touch-action: none; border-radius: 12px;
+           user-select: none; }
+  #elev { position: absolute; left: 1.5%; bottom: 1.5%; height: 15%; width: 34px; z-index: 1;
+          writing-mode: vertical-lr; direction: rtl; accent-color: #ffd45c; touch-action: none; }
+  #view { position: absolute; right: 2%; top: 21%; z-index: 1; background: #34405ae6; }
+  #result { z-index: 2; position: absolute; left: 6%; right: 6%; bottom: 3%; background: #222b3df2; border-radius: 14px;
+            padding: 14px; text-align: center; display: none; }
+  #result h2 { font-size: 20px; margin-bottom: 6px; }
+  #result p { font-size: 14px; line-height: 1.6; }
+  #result button { margin-top: 10px; background: #f2c14e; color: #1d2433; font-weight: 700; padding: 8px 22px; }
+  #tune { position: absolute; left: 6%; right: 6%; top: 2%; background: #222b3deb; border-radius: 14px;
+          padding: 10px 14px; font-size: 13px; display: none; z-index: 3; }
+  #tune label { display: grid; grid-template-columns: 7em 1fr 4em; gap: 8px; align-items: center; line-height: 2; }
+  #tune output { text-align: right; }
+  details { width: min(100vw, 600px); font-size: 13px; line-height: 1.7; padding: 8px 14px 20px; color: #b9c0d0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="score">
+    <span class="t0"><span id="name0">藍隊</span><b id="s0">0</b></span>
+    <span id="roundNo">第 1 回合</span>
+    <span class="t1"><b id="s1">0</b><span id="name1">電腦</span></span>
+  </div>
+  <div class="bar">
+    <select id="mode" aria-label="對手">
+      <option value="easy">電腦：新手</option>
+      <option value="normal" selected>電腦：普通</option>
+      <option value="hard">電腦：高手</option>
+      <option value="pvp">雙人輪流</option>
+    </select>
+    <select id="feel" aria-label="手感">
+      <option value="easy">輕鬆</option>
+      <option value="std" selected>標準</option>
+      <option value="hard">硬派</option>
+      <option value="custom" disabled>自訂</option>
+    </select>
+    <button id="tuneBtn">微調</button>
+    <button id="restart">重來</button>
+    <button id="mute" aria-label="音效">🔊</button>
+  </div>
+  <div id="msg"></div>
+</header>
+<div id="wrap">
+  <div id="tune">
+    <label>指針週期<input type="range" id="period" min="700" max="2600" step="100"><output></output></label>
+    <label>中間停留<input type="range" id="dwell" min="1" max="4" step="0.5"><output></output></label>
+    <label>拉動靈敏度<input type="range" id="gain" min="2" max="5" step="0.2"><output></output></label>
+    <label>落點散布<input type="range" id="spread" min="0.3" max="1.5" step="0.1"><output></output></label>
+    <label>落點提示圈<input type="checkbox" id="assist" style="justify-self:start"><output></output></label>
+    <label>特效強度<input type="range" id="fxLevel" min="0" max="1.5" step="0.1"><output></output></label>
+    <p id="windowInfo"></p>
+  </div>
+  <canvas id="cv" width="600" height="900"></canvas>
+  <input type="range" id="elev" min="20" max="60" value="45" aria-label="仰角">
+  <select id="view" aria-label="鏡頭">
+    <option value="std">鏡頭：標準</option>
+    <option value="low">鏡頭：貼桌</option>
+    <option value="high">鏡頭：俯瞰</option>
+    <option value="side">鏡頭：斜側</option>
+    <option value="follow" selected>鏡頭：跟鏢</option>
+  </select>
+  <div id="result"><h2 id="rTitle"></h2><p id="rBody"></p><button id="next">下一回合</button></div>
+</div>
+<details>
+  <summary>玩法與計分</summary>
+  <p>每隊 3 鏢，輪流丟。上一回合得分的隊伍放靶標、先丟。</p>
+  <p>丟法三件事：<b>仰角</b>用左下角滑桿（20°–60°）；<b>力道</b>是按住往下拉的距離；<b>方向</b>是左右拉（彈弓式，往左拉會往右飛）。最後看下方指針走到中間時放開，手才穩。</p>
+  <p>平射飛得快但容易彈掉，拋高比較容易吸住、但在空中越久越飄。遠的靶標大約 45° 上下最划算。</p>
+  <p>虛線小圈是你上一鏢「瞄的位置」，力道條上的白線是上一鏢的力道。右上角是俯視圖，用來判斷誰比較近；下面的選單可以換鏡頭。</p>
+  <p>最靠近靶標且吸住的鏢 3 分，其他吸住的 1 分；碰到靶標再加 1 分；直接蓋在靶標上 10 分（此時沒有 3 分鏢）；
+     疊在別支鏢的吸盤上，得到該鏢分數的 2 倍。倒掉或飛出桌面 0 分。兩隊分數相抵，先到 21 分獲勝。</p>
+</details>
+
+<script id="engine">
+/* 純規則引擎（無 DOM），test.js 會單獨抽出來測 */
+const E = {
+  RD: 22,          // 鏢吸盤半徑
+  RM: 22,          // 靶標半徑
+  TABLE: { x0: 30, x1: 570, y0: 40, y1: 640 },
+  ANCHOR: { x: 300, y: 840 },
+  TARGET: 21,
+
+  gauss(rng) {
+    let u = 0; while (u === 0) u = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng());
+  },
+  sigma(dist) { return 4 + 0.028 * dist; },          // 越遠越散
+
+  /* 手感檔：period 指針週期(ms)、dwell 指針在中間停留程度、gain 拉 1 飛幾倍、spread 散布倍率 */
+  FEEL: {
+    easy: { period: 1800, dwell: 3, gain: 2.6, spread: 0.7, assist: true },
+    std:  { period: 1500, dwell: 2, gain: 3.0, spread: 1.0, assist: false },
+    hard: { period: 1100, dwell: 1, gain: 4.0, spread: 1.0, assist: false },
+  },
+  GREEN: 0.2,      // |tilt| 在此以內 = 綠區
+  /* 按下當下指針在最邊邊（cos），快速一甩不會白拿完美角度；dwell>1 讓指針在中間慢下來 */
+  tilt(ms, period, dwell) {
+    const c = Math.cos(2 * Math.PI * ms / period);
+    return Math.sign(c) * Math.pow(Math.abs(c), dwell);
+  },
+  /* 指針每次穿過中間、待在綠區的毫秒數 */
+  windowMs(period, dwell) { return Math.asin(Math.pow(E.GREEN, 1 / dwell)) * period / Math.PI; },
+  /* 慢動作：u = 經過時間／原飛行時間；最後 20% 放慢三倍，所以跑到 1.4 才落地 */
+  SLOW_END: 1.4,
+  slowmo(u, on) { return Math.min(1, !on || u < 0.8 ? u : 0.8 + (u - 0.8) / 3); },
+  stickProb(tilt) { return 0.97 - 0.75 * Math.pow(Math.min(1, Math.abs(tilt)), 1.5); },
+  dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); },
+
+  /* aim = 玩家瞄的落點；回傳新的一支鏢（不改 darts） */
+  land(darts, marker, aim, tilt, team, rng, extraSigma = 0, spread = 1, grip = 1) {
+    const s = Math.hypot(E.sigma(E.dist(aim, E.ANCHOR)) * spread, extraSigma);
+    let p = { x: aim.x + E.gauss(rng) * s, y: aim.y + E.gauss(rng) * s };
+    const d = { team, x: p.x, y: p.y, state: 'live', top: false, on: null, tbone: false,
+                angle: rng() * Math.PI * 2 };
+    const T = E.TABLE;
+    const offTable = () => d.x < T.x0 || d.x > T.x1 || d.y < T.y0 || d.y > T.y1;
+    if (offTable() || rng() >= E.stickProb(tilt) * grip) { d.state = 'dead'; return d; }
+
+    const live = darts.map((o, i) => ({ o, i })).filter(e => e.o.state === 'live');
+
+    // 疊鏢：正中某支鏢的吸盤，且它上面還沒人
+    const base = live.filter(e => E.dist(d, e.o) < E.RD * 0.45 && !live.some(f => f.o.on === e.i))
+                     .sort((a, b) => E.dist(d, a.o) - E.dist(d, b.o))[0];
+    if (base) { d.on = base.i; d.x = base.o.x; d.y = base.o.y; return d; }
+
+    // 蓋在靶標上
+    if (E.dist(d, marker) < E.RM * 0.5 && !live.some(e => e.o.top)) {
+      d.top = true; d.x = marker.x; d.y = marker.y; return d;
+    }
+
+    // 和別的鏢重疊：有機會壓在上面（T-bone，不算分）
+    if (live.some(e => e.o.on === null && E.dist(d, e.o) < E.RD * 1.5) && rng() < 0.35) {
+      d.state = 'dead'; d.tbone = true; return d;
+    }
+    // 否則被擠到旁邊（吸盤不能重疊）
+    const solids = live.filter(e => e.o.on === null && !e.o.top).map(e => ({ c: e.o, r: 2 * E.RD }));
+    solids.push({ c: marker, r: E.RM + E.RD });
+    const overlaps = () => solids.filter(q => E.dist(d, q.c) < q.r - 1e-6);
+    for (let k = 0; k < 40 && overlaps().length; k++) {
+      const q = overlaps()[0];
+      let dx = d.x - q.c.x, dy = d.y - q.c.y, len = Math.hypot(dx, dy);
+      if (len < 1e-6) { dx = Math.cos(d.angle); dy = Math.sin(d.angle); len = 1; }
+      d.x = q.c.x + dx / len * q.r; d.y = q.c.y + dy / len * q.r;
+    }
+    if (overlaps().length || offTable()) d.state = 'dead';   // 擠不下 → 倒掉
+    return d;
+  },
+
+  /* 每支鏢的分數、兩隊小計與相抵後結果 */
+  score(darts, marker) {
+    const pts = darts.map(() => 0);
+    const note = darts.map(d => d.state === 'dead' ? (d.tbone ? '壓在上面' : '倒了') : '');
+    const flat = darts.map((d, i) => i).filter(i => darts[i].state === 'live' && darts[i].on === null);
+    const top = flat.find(i => darts[i].top);
+    let closest = null;
+    if (top === undefined && flat.length) {
+      closest = flat.reduce((a, b) => E.dist(darts[b], marker) < E.dist(darts[a], marker) ? b : a);
+    }
+    for (const i of flat) {
+      if (i === top) { pts[i] = 10; note[i] = '蓋靶'; continue; }
+      pts[i] = i === closest ? 3 : 1;
+      if (E.dist(darts[i], marker) <= E.RM + E.RD + 0.5) { pts[i] += 1; note[i] = '親靶+1'; }
+    }
+    darts.forEach((d, i) => {
+      if (d.state === 'live' && d.on !== null) { pts[i] = 2 * pts[d.on]; note[i] = '疊鏢×2'; }
+    });
+    const raw = [0, 0];
+    darts.forEach((d, i) => raw[d.team] += pts[i]);
+    const winner = raw[0] === raw[1] ? null : (raw[0] > raw[1] ? 0 : 1);
+    return { pts, note, raw, winner, gain: Math.abs(raw[0] - raw[1]) };
+  },
+
+  /* 得分方取得先手；0 分回合換對方 */
+  nextHonors(honors, winner) { return winner === null ? 1 - honors : winner; },
+
+  /* ---- 彈道。水平距離用桌面座標單位；出手點高度 H0 ---- */
+  B: { G: 1000, H0: 150, VMIN: 350, VMAX: 1080, ELEV_MIN: 20, ELEV_MAX: 60, AZ_MAX: 55 },
+  clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); },
+  flight(v, elev) {
+    const th = elev * Math.PI / 180, vh = v * Math.cos(th), vy = v * Math.sin(th), B = E.B;
+    const vDown = Math.sqrt(vy * vy + 2 * B.G * B.H0);       // 觸桌時的下墜速度
+    const T = (vy + vDown) / B.G;
+    return { elev, vh, vy, T, range: vh * T, impact: Math.atan2(vDown, vh) * 180 / Math.PI };
+  },
+  speed(power) { return E.B.VMIN + E.clamp(power, 0, 1) * (E.B.VMAX - E.B.VMIN); },
+  speedFor(range, elev) {                                    // flight 的反函數
+    const th = elev * Math.PI / 180;
+    return Math.sqrt(E.B.G * range * range / (2 * Math.cos(th) ** 2 * (E.B.H0 + range * Math.tan(th))));
+  },
+  aimPoint(az, range) {
+    const a = az * Math.PI / 180;
+    return { x: E.ANCHOR.x + range * Math.sin(a), y: E.ANCHOR.y - range * Math.cos(a) };
+  },
+  /* 落角越陡，吸盤越能正著貼上；平射容易彈掉 */
+  grip(impact) { const k = E.clamp((impact - 30) / 30, 0, 1); return 0.5 + 0.5 * k * k * (3 - 2 * k); },
+  /* 在空中越久越飄 */
+  wobble(T) { return 0.5 + 0.5 * T; },
+  throwDart(darts, marker, shot, tilt, team, rng, spread = 1, extra = 0) {
+    const fl = E.flight(shot.speed, shot.elev);
+    const aim = E.aimPoint(shot.az, fl.range);
+    const dart = E.land(darts, marker, aim, tilt, team, rng, extra, spread * E.wobble(fl.T), E.grip(fl.impact));
+    return { dart, aim, fl, tilt };
+  },
+  /* 粗估「吸住且親到靶」的機率，用來找某距離的最佳仰角 */
+  hitScore(range, elev) {
+    const fl = E.flight(E.speedFor(range, elev), elev), s = E.sigma(range) * E.wobble(fl.T);
+    return E.grip(fl.impact) * (1 - Math.exp(-((E.RM + E.RD) ** 2) / (2 * s * s)));
+  },
+  bestElev(range) {
+    let best = E.B.ELEV_MIN;
+    for (let a = best + 1; a <= E.B.ELEV_MAX; a++) if (E.hitScore(range, a) > E.hitScore(range, best)) best = a;
+    return best;
+  },
+
+  /* ---- 透視投影：世界 X 左右、Y 高度、Z 往前（離出手點） ---- */
+  /* eye 鏡頭位置、look 看向哪一點，皆為 [X, Y, Z]；fit = 桌子在畫面上佔多寬 */
+  VIEWS: {
+    std:    { eye: [0, 650, -280],    look: [0, 0, 420],  fit: 557 },
+    low:    { eye: [0, 330, -240],    look: [0, 0, 430],  fit: 690 },   // 貼桌，近角會出框
+    high:   { eye: [0, 1100, -40],    look: [0, 0, 480],  fit: 520, cy: 557 },   // 往下挪，別被側視圖蓋住
+    side:   { eye: [-400, 580, -200], look: [20, 0, 470], fit: 540, hand: true },  // 斜看；出手點也要在畫面內
+    follow: { eye: [0, 480, -280],    look: [0, 0, 430],  fit: 590, chase: true },
+  },
+  camera(eye, look, f, cx, cy) {
+    const dx = look[0] - eye[0], dy = eye[1] - look[1], dz = look[2] - eye[2];
+    return { x: eye[0], y: eye[1], z: eye[2], yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), f, cx, cy };
+  },
+  /* 依桌子四角自動算焦距與置中 */
+  viewCam(name) {
+    const v = E.VIEWS[name], T = E.TABLE, keep = E.CAM;
+    E.CAM = E.camera(v.eye, v.look, 1000, 0, 0);
+    const pts = [[T.x0, T.y0], [T.x1, T.y0], [T.x1, T.y1], [T.x0, T.y1]].map(([x, y]) => E.project(x, y));
+    if (v.hand) pts.push(E.project(E.ANCHOR.x, E.ANCHOR.y, E.B.H0));
+    E.CAM = keep;
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    const k = Math.min(v.fit / (Math.max(...xs) - Math.min(...xs)), 440 / (Math.max(...ys) - Math.min(...ys)));
+    return E.camera(v.eye, v.look, 1000 * k,
+      300 - k * (Math.max(...xs) + Math.min(...xs)) / 2, (v.cy || 515) - k * (Math.max(...ys) + Math.min(...ys)) / 2);
+  },
+  CAM: null,                   // 目前鏡頭，由介面每幀指定
+  project(ex, ey, Y = 0) {
+    const c = E.CAM, cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), cw = Math.cos(c.yaw), sw = Math.sin(c.yaw);
+    const dx = ex - E.ANCHOR.x - c.x, dy = Y - c.y, dz = (E.ANCHOR.y - ey) - c.z;
+    const xr = dx * cw - dz * sw, zr = dx * sw + dz * cw;
+    const zc = Math.max(30, zr * cp - dy * sp), yc = zr * sp + dy * cp, s = c.f / zc;   // 30: 鏡頭背後的點不要翻面
+    return { x: c.cx + xr * s, y: c.cy - yc * s, s };
+  },
+  unproject(sx, sy) {          // 螢幕點 → 桌面座標（打到地平線以上回 null）
+    const c = E.CAM, cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), cw = Math.cos(c.yaw), sw = Math.sin(c.yaw);
+    const xc = (sx - c.cx) / c.f, yc = (c.cy - sy) / c.f;
+    const zr = cp + yc * sp, dy = -sp + yc * cp;
+    if (dy >= 0) return null;
+    const t = -c.y / dy, dx = xc * cw + zr * sw, dz = -xc * sw + zr * cw;
+    return { x: E.ANCHOR.x + c.x + dx * t, y: E.ANCHOR.y - (c.z + dz * t) };
+  },
+
+  AI: {
+    easy:   { extra: 55, tilt: 0.55 },
+    normal: { extra: 28, tilt: 0.35, elevSd: 8 },
+    hard:   { extra: 8,  tilt: 0.16, elevSd: 2 },
+  },
+  aiThrow(darts, marker, team, level, rng, spread = 1) {
+    const a = E.AI[level], B = E.B, range = E.dist(marker, E.ANCHOR);
+    const az = Math.atan2(marker.x - E.ANCHOR.x, E.ANCHOR.y - marker.y) * 180 / Math.PI;
+    const elev = level === 'easy'                      // 新手亂挑仰角、高手挑最佳
+      ? B.ELEV_MIN + rng() * (B.ELEV_MAX - B.ELEV_MIN)
+      : E.clamp((level === 'hard' ? E.bestElev(range) : 45) + E.gauss(rng) * a.elevSd, B.ELEV_MIN, B.ELEV_MAX);
+    const tilt = Math.min(1, Math.abs(E.gauss(rng)) * a.tilt);
+    return E.throwDart(darts, marker, { az, elev, speed: E.speedFor(range, elev) }, tilt, team, rng, spread, a.extra);
+  },
+  randomMarker(rng) { return { x: 140 + rng() * 320, y: 140 + rng() * 300 }; },
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d');
+const COLORS = ['#2f9bf4', '#f4703a'], DARK = ['#1b6bb0', '#b84a1f'];
+const F = { ...E.FEEL.std };                    // 目前手感
+const maxPull = () => 990 / F.gain;             // 往下拉這麼多 = 力道 100%
+const MARKER_ZONE = { x0: 90, x1: 510, y0: 100, y1: 500 };
+const CUP_H = 38;                               // 立著的鏢多高
+let S, drag = null, flight = null, muted = false, actx = null, epoch = 0, fx = [], hold = null;
+
+/* ---- 鏡頭 ---- */
+const CAMS = Object.fromEntries(Object.keys(E.VIEWS).map(n => [n, E.viewCam(n)]));
+E.CAM = CAMS.std;
+const ease = u => u * u * (3 - 2 * u);
+const progress = now => E.slowmo((now - flight.t0) / flight.dur, flight.slow);
+const WAIT = [1100, 1700, 2300];              // 落地後等多久換人（按特效級別）
+const chasing = () => E.VIEWS[$('view').value].chase;
+function updateCam(now) {
+  const base = CAMS[$('view').value];
+  E.CAM = base;
+  if (!chasing()) return;
+  let target = null, k = 0;
+  if (flight) { target = flight.dart; k = ease(progress(now)); }
+  else if (hold && now - hold.t0 < hold.dur) {      // 落地後停一下再拉回
+    const u = (now - hold.t0) / hold.dur;
+    target = hold.d; k = u < 0.7 ? 1 : 1 - ease((u - 0.7) / 0.3);
+  }
+  if (!target) return;
+  const X = target.x - E.ANCHOR.x, Z = E.ANCHOR.y - target.y;
+  const near = E.camera([X * 0.7, 360, Z - 400], [X, 0, Z], base.f, 300, 500);
+  E.CAM = Object.fromEntries(Object.keys(base).map(p => [p, base[p] + (near[p] - base[p]) * k]));
+}
+
+const isAI = team => $('mode').value !== 'pvp' && team === 1;
+const teamName = t => $('mode').value === 'pvp' ? ['藍隊', '橘隊'][t] : ['你', '電腦'][t];
+const later = (fn, ms) => { const e = epoch; setTimeout(() => { if (e === epoch) fn(); }, ms); };
+const elevNow = () => Number($('elev').value);
+
+/* ---- 流程 ---- */
+function newGame() {
+  epoch++;
+  S = { score: [0, 0], honors: 0, round: 1 };
+  newRound();
+}
+function newRound() {
+  S.darts = []; S.marker = null; S.left = [3, 3]; S.turn = S.honors;
+  S.phase = 'place'; S.result = null; drag = flight = hold = null; fx = [];
+  S.last = [null, null];                        // 各隊上一鏢：瞄的位置與力道
+  $('result').style.display = 'none';
+  updateHud();
+  if (isAI(S.honors)) {
+    $('msg').textContent = '電腦放靶標中…';
+    later(() => placeMarker(E.randomMarker(Math.random)), 700);
+  } else {
+    $('msg').textContent = `${teamName(S.honors)}先手：點桌面放靶標`;
+  }
+}
+function placeMarker(m) {
+  const Z = MARKER_ZONE;
+  S.marker = { x: E.clamp(m.x, Z.x0, Z.x1), y: E.clamp(m.y, Z.y0, Z.y1) };
+  S.phase = 'aim';
+  startTurn();
+}
+function startTurn(prefix = '', delay = WAIT[0]) {
+  updateHud();
+  if (isAI(S.turn)) {
+    S.phase = 'ai';
+    $('msg').textContent = `${prefix}電腦出手…`;
+    later(() => {
+      launch(E.aiThrow(S.darts, S.marker, S.turn, $('mode').value, Math.random, F.spread));
+    }, delay);                                  // 留時間看上一鏢的特效
+  } else {
+    S.phase = 'aim';
+    $('msg').textContent = prefix ? `${prefix}換${teamName(S.turn)}` : `${teamName(S.turn)}出手：往下拉，指針到中間放開`;
+  }
+}
+function launch(t, note = '') {
+  S.phase = 'fly';
+  S.left[S.turn]--;
+  const slow = tierOf(t.dart) >= 1;             // 會親靶／蓋靶／疊鏢的球，落地前慢動作
+  flight = { ...t, note, team: S.turn, t0: performance.now(), dur: t.fl.T * 1000, slow };
+  later(finishFlight, flight.dur * (slow ? E.SLOW_END : 1) + 20);         // 用 timer 結算，分頁在背景時也不會卡住
+}
+function finishFlight() {
+  const { dart: d, note } = flight; flight = null;
+  d.born = performance.now();
+  const wait = WAIT[Math.max(0, tierOf(d))];
+  hold = { d, t0: d.born, dur: wait - 50 };
+  S.darts.push(d);
+  impactFx(d);
+  const extra = note + (d.tbone ? '壓到別支鏢了' : d.state === 'dead' ? '沒吸住' :
+                d.top ? '蓋靶！' : d.on !== null ? '疊鏢！' : '啵！吸住了');
+  if (S.left[0] + S.left[1] === 0) { endRound(extra, wait); return; }
+  S.turn = S.left[1 - S.turn] > 0 ? 1 - S.turn : S.turn;
+  startTurn(`${extra}　｜　`, wait);
+}
+function endRound(extra, wait) {
+  const r = S.result = E.score(S.darts, S.marker);
+  S.phase = 'done';
+  if (r.winner !== null) S.score[r.winner] += r.gain;
+  updateHud();
+  const over = Math.max(...S.score) >= E.TARGET;
+  $('msg').textContent = extra;
+  later(() => {
+    const champ = S.score[0] > S.score[1] ? 0 : 1;
+    $('rTitle').textContent = over ? `${teamName(champ)}贏了！ ${S.score[0]} : ${S.score[1]}`
+      : r.winner === null ? '平手，沒有人得分' : `${teamName(r.winner)}得 ${r.gain} 分`;
+    $('rBody').textContent = `本回合 ${teamName(0)} ${r.raw[0]} − ${teamName(1)} ${r.raw[1]}（分數相抵）`;
+    $('next').textContent = over ? '再來一局' : '下一回合';
+    $('result').style.display = 'block';
+  }, wait + 300);
+}
+function updateHud() {
+  $('s0').textContent = S.score[0]; $('s1').textContent = S.score[1];
+  $('name0').textContent = teamName(0); $('name1').textContent = teamName(1);
+  $('roundNo').textContent = `第 ${S.round} 回合`;
+}
+$('next').onclick = () => {
+  if (Math.max(...S.score) >= E.TARGET) { newGame(); return; }
+  S.honors = E.nextHonors(S.honors, S.result.winner);
+  S.round++; epoch++; newRound();
+};
+$('restart').onclick = newGame;
+$('mode').onchange = newGame;
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; };
+
+/* ---- 手感 ---- */
+const SLIDERS = ['period', 'dwell', 'gain', 'spread'];
+function showFeel() {
+  for (const k of SLIDERS) { $(k).value = F[k]; $(k).nextElementSibling.textContent = F[k]; }
+  $('assist').checked = F.assist;
+  $('windowInfo').textContent = `甜蜜區：指針每次經過中間約 ${Math.round(E.windowMs(F.period, F.dwell))} 毫秒`;
+}
+$('feel').onchange = () => { Object.assign(F, E.FEEL[$('feel').value]); showFeel(); };
+for (const k of [...SLIDERS, 'assist']) $(k).oninput = () => {
+  F[k] = k === 'assist' ? $(k).checked : Number($(k).value);
+  $('feel').value = 'custom'; showFeel();
+};
+$('tuneBtn').onclick = () => { $('tune').style.display = $('tune').style.display === 'block' ? 'none' : 'block'; };
+showFeel();
+
+/* ---- 輸入 ---- */
+function pos(ev) {
+  const r = cv.getBoundingClientRect();
+  return { x: (ev.clientX - r.left) * cv.width / r.width, y: (ev.clientY - r.top) * cv.height / r.height };
+}
+/* 往下拉 = 力道；左右拉 = 方向（彈弓：往左拉會往右飛） */
+function shotFrom(dr) {
+  const power = E.clamp((dr.now.y - dr.start.y) / maxPull(), 0, 1);
+  const az = E.clamp(-(dr.now.x - dr.start.x) * 0.06 * F.gain, -E.B.AZ_MAX, E.B.AZ_MAX);
+  return { power, az, elev: elevNow(), speed: E.speed(power) };
+}
+const tiltNow = () => E.tilt(performance.now() - drag.t0, F.period, F.dwell);
+cv.addEventListener('pointerdown', ev => {
+  if (S.phase === 'place' && !isAI(S.honors)) {
+    const p = pos(ev), w = E.unproject(p.x, p.y);
+    if (w && w.y <= E.TABLE.y1 && w.y >= E.TABLE.y0) placeMarker(w);
+  } else if (S.phase === 'aim' && !drag) {      // 只認第一根手指，第二根不能搶走瞄準
+    const p = pos(ev);
+    drag = { id: ev.pointerId, start: p, now: p, t0: performance.now() };
+    fx = fx.filter(e => !['zoom', 'banner', 'rays', 'flash'].includes(e.type)); hold = null;   // 開始瞄準就結束特寫、清掉擋視線的大特效
+    cv.setPointerCapture(ev.pointerId);
+  }
+});
+const mine = ev => drag && ev.pointerId === drag.id;
+cv.addEventListener('pointermove', ev => { if (mine(ev)) drag.now = pos(ev); });
+for (const type of ['pointercancel', 'lostpointercapture'])
+  cv.addEventListener(type, ev => { if (mine(ev)) drag = null; });
+cv.addEventListener('pointerup', ev => {
+  if (!mine(ev)) return;
+  if (S.phase !== 'aim') { drag = null; return; }
+  drag.now = pos(ev);
+  const shot = shotFrom(drag), tilt = tiltNow(), pulled = drag.now.y - drag.start.y;
+  drag = null;
+  if (pulled < 25) return;                      // 拉太短或往上拉 = 取消
+  const t = E.throwDart(S.darts, S.marker, shot, tilt, S.turn, Math.random, F.spread);
+  S.last[S.turn] = { aim: t.aim, power: shot.power, elev: shot.elev };
+  const word = Math.abs(tilt) <= E.GREEN ? '手很穩・' : Math.abs(tilt) <= 0.6 ? '手有點歪・' : '手很歪・';
+  launch(t, word);
+});
+
+/* ---- 音效 ---- */
+/* 手機瀏覽器（尤其 iPhone）要在手指事件裡啟動音訊，否則落地音效（計時器觸發）會一直沒聲音 */
+function unlockAudio() {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state !== 'running') actx.resume();
+}
+addEventListener('pointerdown', unlockAudio);
+addEventListener('pointerup', unlockAudio);
+function tone(type, f0, f1, delay, len, vol = 0.22) {
+  if (muted) return;
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const o = actx.createOscillator(), a = actx.createGain(), t = actx.currentTime + delay;
+  o.type = type;
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + len * 0.6);
+  a.gain.setValueAtTime(vol, t);
+  a.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(a).connect(actx.destination); o.start(t); o.stop(t + len + 0.02);
+}
+
+/* ---- 上靶特效 ----
+   三級：0 吸住、1 親靶、2 蓋靶／疊鏢。越稀有越誇張；FX 是「特效強度」滑桿。 */
+let FX = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;
+const GOLD = '#ffd45c';
+function tierOf(d) {
+  if (d.state !== 'live') return -1;
+  if (d.top || d.on !== null) return 2;
+  return E.dist(d, S.marker) <= E.RM + E.RD + 0.5 ? 1 : 0;
+}
+function noise(delay, len, vol) {               // 爆裂聲：衰減的白雜訊
+  if (muted) return;
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const n = Math.floor(actx.sampleRate * len), buf = actx.createBuffer(1, n, actx.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+  const src = actx.createBufferSource(), a = actx.createGain();
+  src.buffer = buf; a.gain.value = vol;
+  src.connect(a).connect(actx.destination); src.start(actx.currentTime + delay);
+}
+function spray(d, t0, n, speed, up, colors, size, dur) {
+  const bits = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7);
+    bits.push({ vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: up * (0.4 + Math.random() * 0.6),
+                c: colors[i % colors.length], size: size * (0.6 + Math.random() * 0.8),
+                spin: (Math.random() - 0.5) * 24, star: i % 5 === 0 });
+  }
+  fx.push({ type: 'bits', t0, d, bits, dur });
+}
+function impactFx(d) {
+  const now = performance.now(), color = COLORS[d.team], tier = tierOf(d);
+  if (tier < 0) {
+    tone('triangle', 110, 55, 0, 0.18);
+    fx.push({ type: 'text', t0: now, d, text: d.tbone ? '壓在上面' : '彈掉啦～', color: '#ddd', dur: 900, size: 30 });
+    return;
+  }
+  const stop = [0, 60, 170][tier] * Math.min(1, FX), t0 = now + stop;   // 打擊停頓：先壓扁定格，再爆開
+  d.born = t0;
+  tone('sine', 180, 620, 0, 0.16);
+  if (tier >= 1) { tone('sine', 660, 990, 0.1, 0.25); tone('sine', 990, 1320, 0.24, 0.3, 0.16); }
+  if (tier === 2) {
+    tone('sine', 130, 32, stop / 1000, 0.55, 0.6);
+    noise(stop / 1000, 0.45, 0.35);
+    [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.35 + i * 0.09, 0.22, 0.07));
+  }
+  for (let i = 0; i < (FX ? [2, 3, 5][tier] : 1); i++) {
+    fx.push({ type: 'ring', t0: t0 + i * 90, d, color: i % 2 ? '#fff' : tier ? GOLD : color, dur: 620 + tier * 130,
+              reach: [90, 180, 330][tier] * (0.4 + 0.6 * FX), width: [5, 9, 16][tier] });
+  }
+  const colors = tier ? [GOLD, '#fff', color, '#ff5d8f', '#6ee7a0'] : [color, '#fff'];
+  spray(d, t0, Math.round([16, 50, 110][tier] * FX), [120, 250, 420][tier], [300, 450, 640][tier], colors, [6, 9, 12][tier], 800 + tier * 350);
+  fx.push({ type: 'shake', t0, amp: [6, 16, 34][tier] * FX, dur: [200, 420, 750][tier] });
+  const text = d.top ? '蓋靶！！+10' : d.on !== null ? '疊鏢！！×2' : tier === 1 ? '親靶！+1' : '啵！';
+  if (tier === 0 || !FX) { fx.push({ type: 'text', t0, d, text, color: '#fff', dur: 1100, size: 34 }); return; }   // 強度 0 = 只留水波和文字
+  fx.push({ type: 'banner', t0, text, color: GOLD, size: tier === 2 ? 78 : 56, dur: tier === 2 ? 1800 : 1300 },
+          { type: 'flash', t0, alpha: (tier === 2 ? 0.75 : 0.35) * Math.min(1, FX), dur: 260 },
+          { type: 'rays', t0, d, n: tier === 2 ? 20 : 12, len: tier === 2 ? 620 : 300, dur: tier === 2 ? 1100 : 600 },
+          { type: 'zoom', t0: now, d, k: (chasing() ? 0.3 : 0.75) * (tier === 2 ? 1.4 : 1) * Math.min(1, FX), dur: stop + 1050 });
+  if (tier === 2) {
+    fx.push({ type: 'hop', t0, d, dur: 700 });                          // 周圍的鏢被震跳起來
+    for (let i = 1; i <= 3; i++) {                                      // 追加煙火
+      const off = { x: d.x + (Math.random() - 0.5) * 260, y: d.y + (Math.random() - 0.5) * 220 };
+      spray(off, t0 + 220 * i, Math.round(36 * FX), 220, 560, colors, 8, 900);
+    }
+  }
+}
+/* 被大震波掃到的鏢往上跳一下（只是畫面，位置與分數不變） */
+function hopHeight(d, now) {
+  let h = 0;
+  for (const e of fx) {
+    if (e.type !== 'hop' || e.d === d) continue;
+    const r = E.dist(d, e.d), u = (now - e.t0 - r * 1.2) / 380;
+    if (u > 0 && u < 1) h = Math.max(h, 80 * FX * Math.sin(Math.PI * u) * Math.max(0, 1 - r / 260));
+  }
+  return h;
+}
+function starShape(x, y, r, rot) {
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = rot + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r;
+    g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  g.closePath(); g.fill();
+}
+/* 貼在場景裡的特效（跟著鏡頭縮放、震動） */
+function drawFx(now) {
+  for (const e of fx) {
+    const u = (now - e.t0) / e.dur;
+    if (u < 0 || u > 1) continue;
+    if (e.type === 'ring') {
+      g.globalAlpha = 1 - u; disc(e.d.x, e.d.y, E.RD + e.reach * Math.sqrt(u), 1, null, e.color, e.width * (1 - u) + 1); g.globalAlpha = 1;
+    } else if (e.type === 'rays') {
+      const p = P(e.d.x, e.d.y, 20), r = e.len * Math.min(1, u * 3);
+      g.globalAlpha = (1 - u) * 0.8; g.fillStyle = GOLD;
+      for (let i = 0; i < e.n; i++) {
+        const a = i / e.n * Math.PI * 2 + u * 0.6, w = 0.07;
+        g.beginPath(); g.moveTo(p.x, p.y);
+        g.lineTo(p.x + Math.cos(a - w) * r, p.y + Math.sin(a - w) * r);
+        g.lineTo(p.x + Math.cos(a + w) * r, p.y + Math.sin(a + w) * r);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    } else if (e.type === 'bits') {
+      const t = u * e.dur / 1000;
+      g.globalAlpha = Math.min(1, (1 - u) * 3);
+      for (const b of e.bits) {
+        const Y = 10 + b.vz * t - 450 * t * t;
+        if (Y < 0) continue;
+        const p = P(e.d.x + b.vx * t, e.d.y + b.vy * t, Y), s = b.size * p.s;
+        g.fillStyle = b.c;
+        if (b.star) starShape(p.x, p.y, s, b.spin * t);
+        else { g.save(); g.translate(p.x, p.y); g.rotate(b.spin * t); g.fillRect(-s / 2, -s / 4, s, s / 2); g.restore(); }
+      }
+      g.globalAlpha = 1;
+    } else if (e.type === 'text') {
+      const p = P(e.d.x, e.d.y, CUP_H + 30), pop = 1 + 0.6 * Math.exp(-u * 14);
+      g.globalAlpha = Math.min(1, (1 - u) * 3);
+      label(e.text, E.clamp(p.x, 80, 520), p.y - 40 * u, e.color, Math.round(e.size * pop));
+      g.globalAlpha = 1;
+    }
+  }
+}
+function bannerImage(e) {
+  const c = document.createElement('canvas'), h = c.getContext('2d');
+  const font = `900 ${e.size}px system-ui, "Microsoft JhengHei"`;
+  h.font = font;
+  c.width = Math.ceil(h.measureText(e.text).width) + 40; c.height = Math.ceil(e.size * 1.5) + 20;
+  h.font = font; h.textAlign = 'center'; h.textBaseline = 'middle'; h.lineJoin = 'round';
+  const x = c.width / 2, y = c.height / 2;
+  h.lineWidth = 20; h.strokeStyle = '#7a1f0c'; h.strokeText(e.text, x, y);
+  h.lineWidth = 8; h.strokeStyle = '#fff'; h.strokeText(e.text, x, y);
+  h.fillStyle = e.color; h.fillText(e.text, x, y);
+  return c;
+}
+/* 整個畫面的特效：閃光、大字砸下來 */
+function drawScreenFx(now) {
+  for (const e of fx) {
+    const u = (now - e.t0) / e.dur;
+    if (u < 0 || u > 1) continue;
+    if (e.type === 'flash') {                   // 單次淡出，不做連續閃爍
+      g.fillStyle = `rgba(255,248,220,${e.alpha * (1 - u) ** 2})`; g.fillRect(0, 0, 600, 900);
+    } else if (e.type === 'banner') {
+      const t = (now - e.t0) / 1000, k = 1 + 1.6 * Math.exp(-11 * t) * Math.cos(9 * t);
+      g.save(); g.translate(300, 410); g.rotate(-0.09 + 0.05 * Math.exp(-4 * t) * Math.sin(30 * t)); g.scale(k, k);
+      g.globalAlpha = Math.min(1, (1 - u) * 4);
+      e.img = e.img || bannerImage(e);          // 粗框字每幀重描很貴，畫一次重複貼
+      const w = Math.min(1, 540 / e.img.width); g.scale(w, w);
+      g.drawImage(e.img, -e.img.width / 2, -e.img.height / 2);
+      g.restore();
+    }
+  }
+}
+
+/* ---- 3D 繪圖 ---- */
+const P = E.project;
+function poly(pts, fill, stroke, w = 2) {
+  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.lineWidth = w; g.strokeStyle = stroke; g.stroke(); }
+}
+/* 高度 Y 的水平圓（投影後自然變橢圓） */
+function disc(ex, ey, r, Y, fill, stroke, w) {
+  const pts = [];
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2;
+    pts.push(P(ex + r * Math.cos(a), ey + r * Math.sin(a), Y));
+  }
+  poly(pts, fill, stroke, w);
+}
+function line3(a, b, color, w) {
+  g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y);
+  g.lineWidth = w; g.strokeStyle = color; g.stroke();
+}
+/* 立著的鏢：底吸盤 + 鏢身 + 上吸盤。age 用來做吸住後的 Q 彈 */
+function standDart(team, ex, ey, baseY, age = 9) {
+  const q = age < 0 ? Math.min(1.3, FX) : age < 1.2 ? Math.min(1.3, FX) * Math.exp(-4 * age) * Math.cos(24 * age) : 0;
+  const h = 1 - 0.7 * q, w = 1 + 0.6 * q, r = E.RD * w, c = COLORS[team], k = DARK[team];
+  disc(ex, ey, r, baseY, k);
+  disc(ex, ey, r, baseY + 8 * h, c, '#fff', 1.5);
+  const a = P(ex, ey, baseY + 8 * h), b = P(ex, ey, baseY + 32 * h);
+  g.lineCap = 'butt';
+  line3(a, b, k, E.RD * 0.8 * w * a.s);
+  line3({ x: a.x - 3 * a.s, y: a.y }, { x: b.x - 3 * b.s, y: b.y }, '#ffffff55', 3 * a.s);
+  disc(ex, ey, r * 0.72, baseY + 30 * h, k);
+  disc(ex, ey, r * 0.72, baseY + CUP_H * h, c, '#ffffffcc', 1.5);
+  disc(ex, ey, r * 0.3, baseY + CUP_H * h, '#0003');
+}
+/* 倒下的鏢：躺在桌上的短圓柱 */
+function deadDart(d, hop) {
+  const dx = Math.cos(d.angle) * 22, dy = Math.sin(d.angle) * 22, Y = 14 + hop;
+  disc(d.x, d.y, E.RD * 0.8, 0, '#0002');
+  const a = P(d.x - dx, d.y - dy, Y), b = P(d.x + dx, d.y + dy, Y);
+  g.globalAlpha = 0.85; g.lineCap = 'round';
+  line3(a, b, DARK[d.team], 14 * a.s);
+  for (const [p, r] of [[a, 14], [b, 10]]) {
+    g.beginPath(); g.ellipse(p.x, p.y, r * 0.55 * p.s, r * p.s, Math.atan2(b.y - a.y, b.x - a.x), 0, Math.PI * 2);
+    g.fillStyle = COLORS[d.team]; g.fill();
+  }
+  g.globalAlpha = 1; g.lineCap = 'butt';
+}
+/* 螢幕上的鏢（飛行中、手上） */
+function spriteDart(team, x, y, s, rot) {
+  const c = COLORS[team], k = DARK[team];
+  g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s);
+  const oval = (oy, rx, ry, fill) => { g.beginPath(); g.ellipse(0, oy, rx, ry, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+  oval(18, E.RD, 9, k); oval(14, E.RD, 9, c);
+  g.fillStyle = k; g.fillRect(-9, -14, 18, 28);
+  g.fillStyle = '#ffffff55'; g.fillRect(-6, -14, 4, 28);
+  oval(-14, E.RD * 0.72, 7, k); oval(-18, E.RD * 0.72, 7, c);
+  g.restore();
+}
+function label(text, x, y, color, size = 19) {
+  g.font = `bold ${size}px system-ui, "Microsoft JhengHei"`; g.textAlign = 'center';
+  g.lineWidth = Math.max(4, size / 5); g.strokeStyle = '#000a'; g.lineJoin = 'round'; g.strokeText(text, x, y);
+  g.fillStyle = color; g.fillText(text, x, y);
+}
+
+function drawScene() {
+  const T = E.TABLE;
+  // 牆和地板的交界跟著鏡頭走：抓在桌子遠端上方一點
+  const split = E.clamp((Math.min(P(T.x0, T.y0).y, P(T.x1, T.y0).y) - 80) / 900, 0.02, 0.9);
+  const wall = g.createLinearGradient(0, 0, 0, 900);
+  wall.addColorStop(0, '#151b29'); wall.addColorStop(split, '#2c3652'); wall.addColorStop(split + 0.01, '#3a2f2a'); wall.addColorStop(1, '#201a1a');
+  g.fillStyle = wall; g.fillRect(-60, -60, 720, 1020);
+  // 桌腳、桌面、桌緣
+  for (const [x, y] of [[T.x0 + 20, T.y0 + 20], [T.x1 - 20, T.y0 + 20], [T.x0 + 20, T.y1 - 20], [T.x1 - 20, T.y1 - 20]]) {
+    line3(P(x, y, -20), P(x, y, -190), '#5a4128', 20 * P(x, y).s);
+  }
+  const corners = Y => [P(T.x0, T.y0, Y), P(T.x1, T.y0, Y), P(T.x1, T.y1, Y), P(T.x0, T.y1, Y)];
+  const top = corners(0), low = corners(-28);
+  const eyeX = E.CAM.x + E.ANCHOR.x;                      // 從側邊看時要畫出側面桌緣
+  if (eyeX < T.x0) poly([top[0], top[3], low[3], low[0]], '#7a5a36');
+  if (eyeX > T.x1) poly([top[1], top[2], low[2], low[1]], '#7a5a36');
+  poly([top[3], top[2], low[2], low[3]], '#8d6a42');
+  const wood = g.createLinearGradient(0, top[0].y, 0, top[2].y);
+  wood.addColorStop(0, '#cdb995'); wood.addColorStop(1, '#eee2c8');
+  poly(top, wood, '#a98456', 4);
+  for (let x = T.x0 + 90; x < T.x1; x += 90) line3(P(x, T.y0), P(x, T.y1), '#8a6d3b30', 2);
+  for (let y = T.y0 + 100; y < T.y1; y += 100) line3(P(T.x0, y), P(T.x1, y), '#8a6d3b22', 1.5);
+}
+function drawMarker(flash) {
+  const m = S.marker;
+  disc(m.x, m.y, E.RM + E.RD, 0.5, flash ? '#ffd45c44' : null, '#8a6d3b55', 1.5);
+  disc(m.x, m.y, E.RM, 0, '#23262f');
+  disc(m.x, m.y, E.RM, 6, '#3a3f4b');
+  disc(m.x, m.y, E.RM * 0.62, 6.5, flash ? '#fff' : '#f2c14e');
+  disc(m.x, m.y, E.RM * 0.25, 7, '#3a3f4b');
+}
+/* 俯視小地圖：透視下很難判斷誰比較近，靠它 */
+function drawMinimap() {
+  const T = E.TABLE, k = 0.24, ox = 588 - (T.x1 - T.x0) * k, oy = 12;
+  const to = p => [ox + (p.x - T.x0) * k, oy + (p.y - T.y0) * k];
+  g.fillStyle = '#e9ddc4ee'; g.fillRect(ox, oy, (T.x1 - T.x0) * k, (T.y1 - T.y0) * k);
+  const dot = (p, r, fill, stroke) => {
+    const [x, y] = to(p); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.lineWidth = 1.5; g.strokeStyle = stroke; g.stroke(); }
+  };
+  if (S.marker) { dot(S.marker, (E.RM + E.RD) * k, null, '#8a6d3b88'); dot(S.marker, E.RM * k, '#3a3f4b'); }
+  S.darts.forEach(d => d.state === 'live'
+    ? dot(d, (d.on !== null ? 0.55 : 1) * E.RD * k, COLORS[d.team], '#fff')
+    : dot(d, 2.5, DARK[d.team]));
+  label('俯視', ox + 22, oy + (T.y1 - T.y0) * k + 18, '#cfd5e3', 14);
+}
+/* 瞄準弧線：平常只畫前段（看方向和仰角），開提示圈才畫到落點 */
+function drawArc(shot) {
+  const fl = E.flight(shot.speed, shot.elev), aim = E.aimPoint(shot.az, fl.range);
+  const end = F.assist ? 1 : 0.4;
+  for (let k = 0.04; k <= end; k += 0.04) {
+    const t = k * fl.T, ex = E.ANCHOR.x + (aim.x - E.ANCHOR.x) * k, ey = E.ANCHOR.y + (aim.y - E.ANCHOR.y) * k;
+    const p = P(ex, ey, E.B.H0 + fl.vy * t - E.B.G * t * t / 2);
+    g.beginPath(); g.arc(p.x, p.y, Math.max(2, 4.5 * p.s), 0, Math.PI * 2);
+    g.fillStyle = `rgba(255,255,255,${0.9 - 0.5 * k / end})`; g.fill();
+  }
+  if (F.assist) {
+    const r = Math.max(E.RD * 1.6, 1.5 * F.spread * E.wobble(fl.T) * E.sigma(fl.range));
+    g.setLineDash([6, 6]); disc(aim.x, aim.y, r, 1, null, '#d9480f', 3); g.setLineDash([]);
+  }
+  return { fl, aim };
+}
+/* 側視圖：鏡頭在正後方看不出弧線高低，這裡把仰角和拋物線畫出來 */
+function drawSideView(now) {
+  const x0 = 34, y0 = 306, k = 0.36, B = E.B;          // y0 = 桌面高度
+  const at = (dist, h) => ({ x: x0 + dist * k, y: y0 - h * k });
+  g.fillStyle = '#0006'; g.beginPath(); g.roundRect(12, 118, 368, 210, 10); g.fill();
+  label('側視', 36, 138, '#cfd5e3', 14);
+  line3(at(E.ANCHOR.y - E.TABLE.y1, 0), at(E.ANCHOR.y - E.TABLE.y0, 0), '#cdb995', 5);
+  line3(at(0, 0), at(0, B.H0), '#fff6', 3);            // 出手的手
+  if (S.marker) {
+    const d = E.dist(S.marker, E.ANCHOR);
+    line3(at(d - E.RM, 6), at(d + E.RM, 6), '#f2c14e', 7);
+  }
+  let fl, from = 0, to;
+  if (flight) { fl = flight.fl; to = progress(now); }
+  else if (S.phase === 'aim') {
+    const shot = drag ? shotFrom(drag) : { elev: elevNow(), speed: E.speed(0.45) };
+    fl = E.flight(shot.speed, shot.elev);
+    to = !drag ? 0.18 : F.assist ? 1 : 0.4;            // 沒開提示圈就不劇透落點
+  } else return;
+  const point = q => { const t = q * fl.T; return at(fl.range * q, B.H0 + fl.vy * t - B.G * t * t / 2); };
+  g.save(); g.beginPath(); g.rect(12, 118, 368, 210); g.clip();
+  g.beginPath();
+  for (let q = from; q <= to + 1e-9; q += to / 30 || 1) {
+    const p = point(q);
+    q ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y);
+  }
+  g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+  if (flight) { const p = point(to); g.beginPath(); g.arc(p.x, p.y, 6, 0, Math.PI * 2); g.fillStyle = COLORS[flight.team]; g.fill(); }
+  g.restore();
+  // 出手仰角
+  const o = at(0, B.H0), a = fl.elev * Math.PI / 180;
+  line3(o, { x: o.x + 56 * Math.cos(a), y: o.y - 56 * Math.sin(a) }, '#ffd45c', 4);
+  line3(o, { x: o.x + 56, y: o.y }, '#fff5', 2);
+  label(`仰角 ${Math.round(fl.elev)}°`, 110, 138, '#ffd45c', 17);
+}
+function drawHud(now) {
+  // 剩餘鏢數
+  for (const t of [0, 1]) for (let i = 0; i < S.left[t]; i++) spriteDart(t, 34 + i * 40, 36 + t * 52, 0.7, 0);
+  drawSideView(now);
+  label('仰角', 28, 748, '#fff', 17);
+
+  if (S.phase !== 'aim') return;
+  const prev = S.last[S.turn], shot = drag ? shotFrom(drag) : null;
+  g.fillStyle = '#0006'; g.fillRect(556, 700, 18, 170);
+  if (shot) { g.fillStyle = '#f2c14e'; g.fillRect(556, 870 - 170 * shot.power, 18, 170 * shot.power); }
+  if (prev) { g.fillStyle = '#fff'; g.fillRect(548, 868 - 170 * prev.power, 34, 4); }
+  label(shot ? `力道 ${Math.round(shot.power * 100)}%` : '力道', 545, 892, '#fff', 17);
+  if (shot) {
+    const t = tiltNow();
+    g.fillStyle = '#0008'; g.fillRect(150, 868, 300, 16);
+    g.fillStyle = '#5ccf7f'; g.fillRect(300 - E.GREEN * 147, 868, E.GREEN * 294, 16);
+    g.fillStyle = '#fff'; g.fillRect(297 + t * 147, 861, 6, 30);
+    const dir = Math.abs(shot.az) < 0.5 ? '正中' : `${shot.az < 0 ? '左' : '右'} ${Math.abs(shot.az).toFixed(0)}°`;
+    label(`手腕穩定　｜　方向 ${dir}`, 300, 854, '#fff', 16);
+  }
+}
+
+function draw() {
+  const now = performance.now();
+  updateCam(now);
+  g.save();
+  const zoom = fx.find(e => e.type === 'zoom' && now >= e.t0 && now < e.t0 + e.dur);
+  const shake = fx.find(e => e.type === 'shake' && now >= e.t0 && now < e.t0 + e.dur);
+  if (zoom) {                                   // 上靶特寫：鏡頭推向落點
+    const u = (now - zoom.t0) / zoom.dur, k = 1 + zoom.k * Math.min(1, u * 5, (1 - u) * 4);
+    const p = P(zoom.d.x, zoom.d.y, 20);
+    g.translate(p.x, p.y); g.scale(k, k); g.translate(-p.x, -p.y);
+  }
+  if (shake) {
+    const a = shake.amp * (1 - (now - shake.t0) / shake.dur);
+    g.translate((Math.random() - 0.5) * a, (Math.random() - 0.5) * a);
+  }
+  drawScene();                                  // 底圖四周多畫 60px，震動時邊緣不會破
+
+  if (S.phase === 'place' && !isAI(S.honors)) {
+    const Z = MARKER_ZONE;
+    g.setLineDash([8, 8]);
+    poly([P(Z.x0, Z.y0), P(Z.x1, Z.y0), P(Z.x1, Z.y1), P(Z.x0, Z.y1)], null, '#8a6d3baa', 2);
+    g.setLineDash([]);
+  }
+  if (S.marker) drawMarker(fx.some(e => e.type === 'ring' && e.d.top && now < e.t0 + e.dur));
+  if (!S.result) S.last.forEach((p, t) => {     // 上一鏢瞄的位置
+    if (!p) return;
+    g.setLineDash([4, 4]); disc(p.aim.x, p.aim.y, 12, 1, null, COLORS[t], 2); g.setLineDash([]);
+  });
+  // 由遠到近畫，疊鏢排在底下那支後面
+  [...S.darts].sort((a, b) => (P(a.x, a.y).s - P(b.x, b.y).s) || ((a.on !== null) - (b.on !== null))).forEach(d => {
+    const age = (now - d.born) / 1000;
+    if (d.state === 'dead') deadDart(d, age > 0 && age < 0.35 ? 60 * Math.sin(Math.PI * age / 0.35) : 0);
+    else standDart(d.team, d.x, d.y, (d.on !== null ? CUP_H + 2 : d.top ? 7 : 0) + hopHeight(d, now), age);
+  });
+
+  drawFx(now);
+  if (S.result && now - S.darts.at(-1).born > 1200) {   // 特效播完才標分數
+    const placed = [];
+    S.darts.forEach((d, i) => {
+      const pts = S.result.pts[i];
+      if (!pts) return;
+      const p = P(d.x, d.y, (d.on !== null ? CUP_H * 2 : CUP_H) + 6);
+      let y = p.y - 6;
+      while (placed.some(q => Math.abs(q.x - p.x) < 34 && Math.abs(q.y - y) < 20)) y -= 20;
+      placed.push({ x: p.x, y });
+      label(`+${pts}`, p.x, y, COLORS[d.team]);
+    });
+  }
+
+  if (flight) {
+    const k = progress(now), t = k * flight.fl.T, d = flight.dart;
+    const ex = E.ANCHOR.x + (d.x - E.ANCHOR.x) * k, ey = E.ANCHOR.y + (d.y - E.ANCHOR.y) * k;
+    const Y = E.B.H0 + flight.fl.vy * t - E.B.G * t * t / 2, p = P(ex, ey, Math.max(0, Y));
+    disc(ex, ey, E.RD * 0.9, 0.5, `rgba(0,0,0,${0.35 - Math.min(0.25, Y / 2000)})`);
+    // 手穩 → 吸盤朝下平穩落地；手歪 → 一路翻滾
+    const rot = Math.abs(flight.tilt) <= E.GREEN ? 0.35 * (1 - k) : flight.tilt * 11 * k;
+    spriteDart(flight.team, p.x, p.y, p.s * 1.1, rot);
+  }
+  g.restore();
+
+  if (S.phase === 'aim') {
+    if (drag) drawArc(shotFrom(drag));
+    const h = P(E.ANCHOR.x, E.ANCHOR.y, E.B.H0);
+    const sh = drag ? shotFrom(drag) : null;
+    spriteDart(S.turn, E.clamp(h.x, 80, 520) - (sh ? sh.az * 0.7 : 0), E.clamp(h.y, 640, 795) + (sh ? sh.power * 40 : 0), 1.45,
+               drag ? tiltNow() * 0.7 : 0);
+  }
+  drawMinimap();
+  drawHud(now);
+  drawScreenFx(now);
+}
+const showFx = () => { $('fxLevel').value = FX; $('fxLevel').nextElementSibling.textContent = FX; };
+$('fxLevel').oninput = () => { FX = Number($('fxLevel').value); showFx(); };
+showFx();
+newGame();
+(function loop() { draw(); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>
